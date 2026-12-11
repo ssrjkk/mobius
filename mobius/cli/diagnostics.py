@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import platform
 import shutil
-import subprocess  # nosec B404 — используется только для adb version (см. check_adb)
+import subprocess  # nosec B404 — используется для adb version и xcrun --find simctl
 import sys
 from dataclasses import dataclass
 from enum import Enum
@@ -126,14 +126,33 @@ def check_ios_simctl() -> CheckResult:
             Status.NOT_APPLICABLE,
             f"only relevant on macOS (current OS: {platform.system()})",
         )
-    simctl_path = shutil.which("xcrun")
-    if not simctl_path:
+    xcrun_path = shutil.which("xcrun")
+    if not xcrun_path:
         return CheckResult(
             "iOS Simulator (simctl)",
             Status.MISSING,
             "xcrun not found — install Xcode Command Line Tools",
         )
-    return CheckResult("iOS Simulator (simctl)", Status.OK, f"{simctl_path}")
+    try:
+        result = subprocess.run(  # nosec B603 — fixed xcrun arguments, no shell
+            [xcrun_path, "--find", "simctl"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return CheckResult(
+            "iOS Simulator (simctl)", Status.WARNING, "could not run xcrun --find simctl"
+        )
+    simctl_path = result.stdout.strip()
+    if result.returncode != 0 or not simctl_path:
+        return CheckResult(
+            "iOS Simulator (simctl)",
+            Status.WARNING,
+            "simctl not found — select a full Xcode installation",
+        )
+    return CheckResult("iOS Simulator (simctl)", Status.OK, simctl_path)
 
 
 def check_env_vars() -> list[CheckResult]:
