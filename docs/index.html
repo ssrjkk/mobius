@@ -17,7 +17,7 @@
 <meta property="og:image" content="https://ssrjkk.github.io/mobius/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Витрина Mobius: один сценарий, два устройства и настоящий отчёт">
+<meta property="og:image:alt" content="Mobius: автотесты Android и iOS на Appium и pytest">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Mobius — 951 тестов. Один сценарий для Android и iOS.">
 <meta name="twitter:description" content="Мобильная автоматизация на Python, Appium 2.x и pytest: экранные объекты, пул устройств, жесты и параллельные запуски Android и iOS.">
@@ -190,6 +190,7 @@ h2{font-size:clamp(2rem,4vw,4rem);line-height:1.04;letter-spacing:-.045em;font-w
 .gstep.lit i{background:var(--accent);border-color:var(--accent)}
 .mp-foot{margin-top:auto;padding-top:14px;font:400 .68rem/1.5 var(--mono);color:var(--faint)}
 .demo-actions{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:26px}
+.demo-cap a{text-decoration:underline;text-underline-offset:.18em;color:var(--fg)}
 .demo-cap{font:400 .76rem/1.65 var(--mono);color:var(--faint);max-width:46em}
 
 .cta-wrap{padding-bottom:clamp(80px,10vw,132px)}
@@ -258,7 +259,7 @@ h1{font-size:clamp(1.9rem,9.5vw,3.1rem)}
 <nav class="topnav" aria-label="Разделы">
 <a href="#features">Инструменты</a>
 <a href="#how">Пайплайн</a>
-<a href="#demo">Демо</a>
+<a href="#demo">Пример</a>
 </nav>
 <a class="btn btn-primary btn-sm" href="https://github.com/ssrjkk/mobius" target="_blank" rel="noopener">Репозиторий</a>
 </div>
@@ -270,16 +271,16 @@ h1{font-size:clamp(1.9rem,9.5vw,3.1rem)}
 <div class="hero-copy">
 <div class="eyebrow" data-hero><span class="eyebrow-long">Mobile automation / </span>Python + Appium</div>
 <h1 data-hero>
-<span class="h1-line">Один сценарий.</span>
-<span class="h1-line">Два устройства.</span>
-<span class="h1-line h1-mark">Настоящий отчёт.</span>
+<span class="h1-line">Автотесты для</span>
+<span class="h1-line">Android и iOS</span>
+<span class="h1-line h1-mark">на Python.</span>
 </h1>
-<p class="hero-lead" data-hero>Mobius собирает экранные объекты, пул устройств, Appium-сессии и отчёты в один Python-пайплайн. Android и iOS используют одинаковую логику теста — меняются только capabilities.</p>
+<p class="hero-lead" data-hero>Mobius — фреймворк на Appium и pytest. Сценарий описывает действия пользователя, экранные объекты задают взаимодействие с приложением, а пул устройств распределяет параллельные прогоны.</p>
 <div class="btn-row hero-cta" data-hero>
-<a class="btn btn-primary" href="https://github.com/ssrjkk/mobius" target="_blank" rel="noopener">Открыть репозиторий</a>
-<a class="btn btn-ghost" href="#demo">Посмотреть демо</a>
+<a class="btn btn-primary" href="https://github.com/ssrjkk/mobius/blob/main/docs/USAGE.md#installation">Настроить первый тест</a>
+<a class="btn btn-ghost" href="#demo">Посмотреть пример</a>
 </div>
-<p class="hero-note">Без внешних CDN. Локальные шрифты, motion и понятная отказоустойчивость.</p>
+<p class="hero-note">Для запуска нужен Appium и эмулятор или подключённое устройство.</p>
 </div>
 
 <div class="runboard" data-hero aria-label="Пример узлов из CI-выборки Mobius">
@@ -336,7 +337,7 @@ h1{font-size:clamp(1.9rem,9.5vw,3.1rem)}
 
 <section class="sec" id="demo">
 <div class="wrap">
-<div class="sec-head reveal"><div class="sec-label">Демо</div><div><h2>Один сценарий — другой драйвер</h2><p class="sec-sub">Переключите платформу: capabilities и шаги меняются, логика остаётся той же.</p></div></div>
+<div class="sec-head reveal"><div class="sec-label">Пример</div><div><h2>Один тест входа на двух платформах</h2><p class="sec-sub">Сравните настройки Android и iOS. Сайт подсвечивает сохранённые шаги входа, но не подключается к устройствам.</p></div></div>
 <div class="demo-panel reveal">
 <div class="demo-top"><div class="tabs" role="tablist" aria-label="Платформа"><button class="tab" role="tab" id="tab-android" aria-selected="true" aria-controls="pane-android" data-platform="android" type="button">Android</button><button class="tab" role="tab" id="tab-ios" aria-selected="false" aria-controls="pane-ios" data-platform="ios" type="button">iOS</button></div><span class="demo-flag">локальная иллюстрация</span></div>
 <div class="demo-pane" id="pane-android" role="tabpanel" aria-labelledby="tab-android" data-platform="android">
@@ -357,7 +358,7 @@ h1{font-size:clamp(1.9rem,9.5vw,3.1rem)}
 }</pre></div>
 <div class="mini-phone" aria-hidden="true"><div class="mp-head"><b>сценарий · sign_in</b><span>ios-17</span></div><div class="gstep lit"><i></i>tap(login_field)</div><div class="gstep lit"><i></i>send_keys(user)</div><div class="gstep lit"><i></i>tap(sign_in)</div><div class="gstep lit"><i></i>assert(home_screen)</div><div class="mp-foot">тот же сценарий — другой драйвер</div></div>
 </div>
-<div class="demo-actions"><button class="btn btn-primary" id="demo-run" type="button">Прогнать сценарий</button><p class="demo-cap">Для реального запуска нужны Android SDK, UiAutomator2 и доступное устройство; для iOS — Xcode и WebDriverAgent. Здесь показана только логика.</p></div>
+<div class="demo-actions"><button class="btn btn-primary" id="demo-run" type="button">Проиграть пример</button><p class="demo-cap">Для Android нужны Android SDK и драйвер UiAutomator2; для iOS — Xcode и драйвер XCUITest с WebDriverAgent. <a href="https://github.com/ssrjkk/mobius/blob/main/docs/USAGE.md#basic-usage">Настройка сценария</a>.</p></div>
 </div>
 </div>
 </section>
