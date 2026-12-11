@@ -122,13 +122,27 @@ class TestCheckIosSimctl:
         assert result.status == Status.NOT_APPLICABLE
         assert result.is_blocking is False
 
-    def test_macos_with_xcrun_returns_ok(self):
+    def test_macos_reports_actual_simctl_path(self):
         with (
             patch("platform.system", return_value="Darwin"),
             patch("shutil.which", return_value="/usr/bin/xcrun"),
+            patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="/Xcode/simctl\n"))
+            as run,
         ):
             result = check_ios_simctl()
         assert result.status == Status.OK
+        assert result.detail == "/Xcode/simctl"
+        assert run.call_args.args[0] == ["/usr/bin/xcrun", "--find", "simctl"]
+
+    def test_macos_with_xcrun_but_without_simctl_warns(self):
+        with (
+            patch("platform.system", return_value="Darwin"),
+            patch("shutil.which", return_value="/usr/bin/xcrun"),
+            patch("subprocess.run", return_value=MagicMock(returncode=1, stdout="")),
+        ):
+            result = check_ios_simctl()
+        assert result.status == Status.WARNING
+        assert "select a full Xcode" in result.detail
 
     def test_macos_without_xcrun_returns_missing(self):
         with (
