@@ -195,6 +195,19 @@ class TestVisualRegression:
         assert result.match is False
         assert result.diff_percentage == 100.0  # каждый пиксель изменился
 
+        # Invalid tolerance must not turn a failed comparison into a match.
+        for invalid in (-1.0, 101.0, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="threshold"):
+                vr.compare("screen2", threshold_pct=invalid)
+            with pytest.raises(ValueError, match="threshold"):
+                VisualRegression(
+                    d,
+                    baseline_dir=str(tmp_path / "invalid_baseline"),
+                    diff_dir=str(tmp_path / "invalid_diff"),
+                    threshold_pct=invalid,
+                )
+            assert not (tmp_path / "invalid_baseline").exists()
+
     def test_partial_diff_percentage_reflects_changed_area(self, tmp_path):
         """
         Проверяем формулу на промежуточном случае — не 0% и не 100%.

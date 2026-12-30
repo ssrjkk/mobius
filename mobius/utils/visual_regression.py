@@ -67,9 +67,15 @@ class VisualRegression:
         self._driver = driver
         self._baseline_dir = Path(baseline_dir)
         self._diff_dir = Path(diff_dir)
-        self._threshold = threshold_pct
+        self._threshold = self._validated_threshold(threshold_pct)
         self._baseline_dir.mkdir(parents=True, exist_ok=True)
         self._diff_dir.mkdir(parents=True, exist_ok=True)
+
+    @staticmethod
+    def _validated_threshold(threshold_pct: float) -> float:
+        if not isinstance(threshold_pct, int | float) or not 0.0 <= threshold_pct <= 100.0:
+            raise ValueError("threshold_pct must be a number between 0 and 100")
+        return threshold_pct
 
     @staticmethod
     def _open_image(source: str | Path | BinaryIO) -> Image.Image:
@@ -102,7 +108,11 @@ class VisualRegression:
         Если baseline не существует — создаёт его и возвращает match=True
         (первый прогон всегда проходит, как в snapshot-тестировании).
         """
-        threshold = threshold_pct if threshold_pct is not None else self._threshold
+        threshold = (
+            self._validated_threshold(threshold_pct)
+            if threshold_pct is not None
+            else self._threshold
+        )
         baseline_path = artifact_path(self._baseline_dir, name, ".png")
         actual_path = artifact_path(self._diff_dir, f"{name}_actual", ".png")
 
