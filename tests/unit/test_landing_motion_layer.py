@@ -36,7 +36,7 @@ PALETTE = {
     "--bad": "#FF7A7A",
 }
 
-FROZEN_TITLE = "Mobius — 951 тестов. Один сценарий для Android и iOS."
+FROZEN_TITLE = "Mobius — 954 тестов. Один сценарий для Android и iOS."
 FROZEN_H1 = ["Один сценарий.", "Два устройства.", "Настоящий отчёт."]
 FROZEN_H2 = [
     "Фреймворк держит весь прогон",
