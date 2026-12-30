@@ -30,8 +30,10 @@ new PerformanceObserver(l => {
 
 pytestmark = [
     pytest.mark.browser,
-    pytest.mark.skipif(os.environ.get("MOBIUS_LANDING_BROWSER") != "1",
-                       reason="браузерный гейт: MOBIUS_LANDING_BROWSER=1 и установленный Playwright"),
+    pytest.mark.skipif(
+        os.environ.get("MOBIUS_LANDING_BROWSER") != "1",
+        reason="браузерный гейт: MOBIUS_LANDING_BROWSER=1 и установленный Playwright",
+    ),
 ]
 
 
@@ -71,10 +73,15 @@ def _measure() -> list[float]:
             ctx.add_init_script(OBSERVER)
             page = ctx.new_page()
             cdp = ctx.new_cdp_session(page)
-            cdp.send("Network.emulateNetworkConditions", {
-                "offline": False, "latency": 0,
-                "downloadThroughput": THROUGHPUT_BPS, "uploadThroughput": 16_384,
-            })
+            cdp.send(
+                "Network.emulateNetworkConditions",
+                {
+                    "offline": False,
+                    "latency": 0,
+                    "downloadThroughput": THROUGHPUT_BPS,
+                    "uploadThroughput": 16_384,
+                },
+            )
             page.goto(url, wait_until="commit")
             with contextlib.suppress(Exception):
                 page.wait_for_load_state("load", timeout=30_000)
@@ -113,27 +120,36 @@ def test_landing_is_not_blank_under_throttle() -> None:
         ctx = browser.new_context(viewport={"width": 1440, "height": 900})
         page = ctx.new_page()
         cdp = ctx.new_cdp_session(page)
-        cdp.send("Network.emulateNetworkConditions", {
-            "offline": False, "latency": 0,
-            "downloadThroughput": THROUGHPUT_BPS, "uploadThroughput": 16_384,
-        })
+        cdp.send(
+            "Network.emulateNetworkConditions",
+            {
+                "offline": False,
+                "latency": 0,
+                "downloadThroughput": THROUGHPUT_BPS,
+                "uploadThroughput": 16_384,
+            },
+        )
         page.goto(url, wait_until="commit")
         with contextlib.suppress(Exception):
             page.wait_for_load_state("load", timeout=30_000)
         page.wait_for_timeout(6_000)
-        state = json.loads(page.evaluate("""() => JSON.stringify({
+        state = json.loads(
+            page.evaluate("""() => JSON.stringify({
             heroVisible: [...document.querySelectorAll('[data-hero]')]
               .every(e => +getComputedStyle(e).opacity > .9),
             heroCount: document.querySelectorAll('[data-hero]').length,
             scrollH: document.documentElement.scrollHeight,
             faces: [...document.fonts].filter(f => f.status === 'loaded').length,
             gsap: !!window.gsap && !!window.ScrollTrigger && !!window.Lenis,
-        })"""))
+        })""")
+        )
         ctx.close()
         browser.close()
 
     assert state["heroCount"] == 6, f"в хиро {state['heroCount']} блоков data-hero, ожидалось 6"
-    assert state["heroVisible"], "хиро остался невидимым через 6 с — страница «не дёргается», потому что пуста"
+    assert state["heroVisible"], (
+        "хиро остался невидимым через 6 с — страница «не дёргается», потому что пуста"
+    )
     assert state["gsap"], "движки не дошли до страницы под троттлингом"
     assert state["faces"] == 4, f"загружено начертаний {state['faces']}, ожидалось 4"
     assert state["scrollH"] == 4602, (

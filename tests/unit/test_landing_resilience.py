@@ -51,7 +51,8 @@ VENDOR = {
 # [hidden]/display:none не считаем — это штатно скрытые панели демо.
 INVISIBLE = """() => {
   const out = [];
-  for (const el of document.querySelectorAll('a,button,p,h1,h2,h3,li,span,nav,footer,section,div')) {
+  const selector = 'a,button,p,h1,h2,h3,li,span,nav,footer,section,div';
+  for (const el of document.querySelectorAll(selector)) {
     if (!el.textContent.trim()) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4) continue;
@@ -64,7 +65,9 @@ INVISIBLE = """() => {
       n = n.parentElement;
     }
     if (skipped) continue;
-    if (a < 0.05) out.push(el.tagName.toLowerCase() + '.' + String(el.className || '').split(' ')[0]);
+    if (a < 0.05) {
+      out.push(el.tagName.toLowerCase() + '.' + String(el.className || '').split(' ')[0]);
+    }
   }
   return {count: out.length, sample: out.slice(0, 6)};
 }"""
@@ -77,8 +80,10 @@ SETTLED = """() => ({
 
 pytestmark = [
     pytest.mark.browser,
-    pytest.mark.skipif(os.environ.get("MOBIUS_LANDING_BROWSER") != "1",
-                       reason="браузерный гейт: MOBIUS_LANDING_BROWSER=1 и установленный Playwright"),
+    pytest.mark.skipif(
+        os.environ.get("MOBIUS_LANDING_BROWSER") != "1",
+        reason="браузерный гейт: MOBIUS_LANDING_BROWSER=1 и установленный Playwright",
+    ),
 ]
 
 _HTTPD: socketserver.TCPServer | None = None
@@ -178,15 +183,27 @@ def test_anchor_clicks_land_on_the_native_position() -> None:
                     page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
                 page.wait_for_timeout(1_800)
                 want = page.evaluate(
-                    """(frag) => {const t = document.getElementById(frag); const r = t.getBoundingClientRect();
-                       return Math.round(r.top + window.scrollY - parseFloat(getComputedStyle(t).scrollMarginTop));}""",
+                    """(frag) => {
+                        const t = document.getElementById(frag);
+                        const r = t.getBoundingClientRect();
+                        const margin = parseFloat(getComputedStyle(t).scrollMarginTop);
+                        return Math.round(r.top + window.scrollY - margin);
+                    }""",
                     link["href"][1:],
                 )
                 page.locator('a[href^="#"]').nth(link["i"]).click()
                 page.wait_for_timeout(2_600)
                 got = page.evaluate("() => Math.round(window.scrollY)")
-                rows.append({"start": start, "href": link["href"], "i": link["i"],
-                             "want": want, "got": got, "err": got - want})
+                rows.append(
+                    {
+                        "start": start,
+                        "href": link["href"],
+                        "i": link["i"],
+                        "want": want,
+                        "got": got,
+                        "err": got - want,
+                    }
+                )
         ctx.close()
         browser.close()
 
@@ -216,9 +233,7 @@ def test_demo_tab_lights_first_row_in_the_same_frame() -> None:
         page.wait_for_timeout(1_200)
         page.locator('.tab[data-platform="ios"]').click()
         page.wait_for_timeout(100)
-        early = page.evaluate(
-            "() => document.querySelectorAll('#pane-ios .gstep.lit').length"
-        )
+        early = page.evaluate("() => document.querySelectorAll('#pane-ios .gstep.lit').length")
         page.wait_for_timeout(1_500)
         settled = page.evaluate(
             """() => ({lit: document.querySelectorAll('#pane-ios .gstep.lit').length,

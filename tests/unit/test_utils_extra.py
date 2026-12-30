@@ -650,10 +650,13 @@ class TestShellSafety:
     стоять на входе.
     """
 
-    def test_valid_package_passes_through(self):
+    def test_package_requires_entire_literal(self):
         from mobius.utils.shell_safety import checked_package
 
         assert checked_package("com.example.app", caller="t") == "com.example.app"
+        for trailing in ("\n", "\r", " "):
+            with pytest.raises(ValueError, match="valid Android package name"):
+                checked_package("com.example.app" + trailing, caller="t")
 
     @pytest.mark.parametrize(
         "package",
@@ -676,10 +679,13 @@ class TestShellSafety:
             checked_package(package, caller="t")
 
     @pytest.mark.parametrize("phone", ["5551234567", "+15551234567", "42"])
-    def test_plain_phone_passes_through(self, phone):
+    def test_plain_phone_requires_entire_literal(self, phone):
         from mobius.utils.shell_safety import checked_phone
 
         assert checked_phone(phone, caller="t") == phone
+        for trailing in ("\n", "\r", " "):
+            with pytest.raises(ValueError, match="plain phone number"):
+                checked_phone(phone + trailing, caller="t")
 
     @pytest.mark.parametrize(
         "phone",

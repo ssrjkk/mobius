@@ -104,6 +104,7 @@ def _rules(sheet: str) -> list[tuple[str, str]]:
 
 def _contrast(fg: str, bg: str) -> float:
     """WCAG 2.1 relative-luminance contrast для двух #RRGGBB."""
+
     def lum(hexcolor: str) -> float:
         chans = [int(hexcolor[i : i + 2], 16) / 255 for i in (1, 3, 5)]
         lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in chans]
@@ -159,15 +160,23 @@ def test_lockfile_hashes_match_bytes(lock: dict) -> None:
         path = ASSETS / entry["path"]
         blob = path.read_bytes()
         assert len(blob) == entry["bytes"], f"{entry['path']}: размер не совпадает с lock.json"
-        assert hashlib.sha256(blob).hexdigest() == entry["sha256"], f"{entry['path']}: sha256 не тот"
+        assert hashlib.sha256(blob).hexdigest() == entry["sha256"], (
+            f"{entry['path']}: sha256 не тот"
+        )
 
 
 def test_lockfile_versions_are_credited(lock: dict) -> None:
     credits_text = (ASSETS / "CREDITS.txt").read_text(encoding="utf-8")
     for entry in lock["files"]:
-        assert entry["license"] in credits_text, f"{entry['path']}: лицензия {entry['license']} не в CREDITS.txt"
-        assert entry["version"] in credits_text, f"{entry['path']}: версия {entry['version']} не в CREDITS.txt"
-        assert entry["package"] in credits_text, f"{entry['path']}: пакет {entry['package']} не в CREDITS.txt"
+        assert entry["license"] in credits_text, (
+            f"{entry['path']}: лицензия {entry['license']} не в CREDITS.txt"
+        )
+        assert entry["version"] in credits_text, (
+            f"{entry['path']}: версия {entry['version']} не в CREDITS.txt"
+        )
+        assert entry["package"] in credits_text, (
+            f"{entry['path']}: пакет {entry['package']} не в CREDITS.txt"
+        )
 
 
 # --- шрифты: переменная ось и кириллица --------------------------------------
@@ -184,7 +193,10 @@ def test_font_faces_declare_variable_axis(css: str) -> None:
         axes.setdefault(family, set()).add(weight.group(0))
         assert "font-display:swap" in face.replace(" ", ""), f"{family}: нет font-display:swap"
         assert "format('woff2')" in face, f"{family}: не woff2"
-    assert axes == {"Golos Text": {"font-weight:400 900"}, "JetBrains Mono": {"font-weight:100 800"}}
+    assert axes == {
+        "Golos Text": {"font-weight:400 900"},
+        "JetBrains Mono": {"font-weight:100 800"},
+    }
 
 
 def test_cyrillic_is_covered_by_a_shipped_file(css: str, html: str) -> None:
@@ -222,7 +234,9 @@ def test_declared_families_are_the_ones_css_uses(css_clean: str) -> None:
 
 def test_animation_runs_behind_the_reduced_motion_guard(html: str) -> None:
     assert "prefers-reduced-motion: reduce" in html, "пропахла проверка reduced-motion"
-    assert "var motion = hasGsap && !reduce;" in html, "флаг motion больше не зависит от reduce и GSAP"
+    assert "var motion = hasGsap && !reduce;" in html, (
+        "флаг motion больше не зависит от reduce и GSAP"
+    )
     guard = html.index("if (!motion) return;")
     assert html.count("if (!motion) return;") == 1, "гвард должен быть один — точка невозврата"
     for probe in ("new Lenis(", "gsap.ticker.add", "lenis.scrollTo", "gsap.utils.toArray('.mnum')"):
@@ -234,9 +248,16 @@ def test_animation_runs_behind_the_reduced_motion_guard(html: str) -> None:
 
 def test_lenis_ships_its_own_css(css: str) -> None:
     """Классы, которые Lenis навешивает на html, без стилей ломают скролл."""
-    for selector in ("html.lenis", ".lenis.lenis-smooth", ".lenis.lenis-stopped", "[data-lenis-prevent]"):
+    for selector in (
+        "html.lenis",
+        ".lenis.lenis-smooth",
+        ".lenis.lenis-stopped",
+        "[data-lenis-prevent]",
+    ):
         assert selector in css, f"нет штатного CSS Lenis для {selector}"
-    assert "scroll-behavior:auto!important" in css.replace(" ", ""), "Lenis не отключил нативный scroll-behavior"
+    assert "scroll-behavior:auto!important" in css.replace(" ", ""), (
+        "Lenis не отключил нативный scroll-behavior"
+    )
 
 
 def test_pre_animation_states_need_the_anim_class(css_clean: str, html: str) -> None:
@@ -255,7 +276,7 @@ def test_pre_animation_states_need_the_anim_class(css_clean: str, html: str) -> 
 
 def test_no_animation_library_is_added_twice(html: str) -> None:
     """Три рантайма анимаций на одностраничном лендинге — долг, а не фича."""
-    libs = re.findall(r'assets/vendor/([A-Za-z]+)\.min\.js', html)
+    libs = re.findall(r"assets/vendor/([A-Za-z]+)\.min\.js", html)
     assert sorted(libs) == ["ScrollTrigger", "gsap", "lenis"], f"набор движков изменился: {libs}"
 
 
@@ -263,18 +284,28 @@ def test_no_animation_library_is_added_twice(html: str) -> None:
 
 
 def test_feature_icons_are_canonical_lucide(html: str) -> None:
-    svgs = re.findall(r'(<svg\b[^>]*>)(.*?)</svg>', html, re.S)
-    assert len(svgs) == len(LUCIDE_ICONS), f"<svg> в разметке {len(svgs)}, иконок ожидалось {len(LUCIDE_ICONS)}"
+    svgs = re.findall(r"(<svg\b[^>]*>)(.*?)</svg>", html, re.S)
+    assert len(svgs) == len(LUCIDE_ICONS), (
+        f"<svg> в разметке {len(svgs)}, иконок ожидалось {len(LUCIDE_ICONS)}"
+    )
     shipped = [re.search(r"lucide-([\w-]+)", tag).group(1) for tag, _ in svgs]
-    assert shipped == [name for name, _ in LUCIDE_ICONS], f"набор или порядок иконок изменился: {shipped}"
+    assert shipped == [name for name, _ in LUCIDE_ICONS], (
+        f"набор или порядок иконок изменился: {shipped}"
+    )
     for (name, children), (attrs, body) in zip(LUCIDE_ICONS, svgs, strict=True):
-        assert f'class="lucide lucide-{name}"' in attrs, f"{name}: потерялся канонический класс Lucide"
+        assert f'class="lucide lucide-{name}"' in attrs, (
+            f"{name}: потерялся канонический класс Lucide"
+        )
         assert 'viewBox="0 0 24 24"' in attrs, f"{name}: чужой viewBox"
         assert 'stroke-width="1.6"' in attrs, f"{name}: дефолтный Lucide stroke 2 виднее принятого"
         assert 'aria-hidden="true"' in attrs, f"{name}: декоративная иконка попала в озвучку"
-        assert 'fill="none"' in attrs and 'stroke="currentColor"' in attrs, f"{name}: сломан inherit цвета"
+        assert 'fill="none"' in attrs and 'stroke="currentColor"' in attrs, (
+            f"{name}: сломан inherit цвета"
+        )
         shapes = re.findall(r"<(path|rect|circle|line|polyline|polygon)\b", body)
-        assert len(shapes) == children, f"{name}: {len(shapes)} фигур вместо канонических {children}"
+        assert len(shapes) == children, (
+            f"{name}: {len(shapes)} фигур вместо канонических {children}"
+        )
 
 
 def test_inline_svg_assets_do_not_reference_external_files(html: str) -> None:
@@ -288,7 +319,9 @@ def test_inline_svg_assets_do_not_reference_external_files(html: str) -> None:
 def test_palette_tokens_are_unchanged(css: str) -> None:
     found = dict(re.findall(r"(--[\w-]+):(#[0-9A-Fa-f]{6})", css))
     for token, hexvalue in PALETTE.items():
-        assert found.get(token, "").upper() == hexvalue.upper(), f"{token} перекрашен в {found.get(token)!r}"
+        assert found.get(token, "").upper() == hexvalue.upper(), (
+            f"{token} перекрашен в {found.get(token)!r}"
+        )
 
 
 def test_heading_contrast_is_not_lower_than_accepted(css: str, css_clean: str) -> None:
@@ -315,9 +348,9 @@ def test_heading_contrast_is_not_lower_than_accepted(css: str, css_clean: str) -
 def test_accepted_copy_is_untouched(html: str) -> None:
     assert re.search(rf"<title>{re.escape(FROZEN_TITLE)}</title>", html), "title переписан"
     for line in FROZEN_H1:
-        assert re.search(
-            rf'<span class="h1-line(?: h1-mark)?">{re.escape(line)}</span>', html
-        ), f"hero-строка '{line}' изменена"
+        assert re.search(rf'<span class="h1-line(?: h1-mark)?">{re.escape(line)}</span>', html), (
+            f"hero-строка '{line}' изменена"
+        )
     for head in FROZEN_H2:
         assert f"<h2>{head}</h2>" in html, f"заголовок секции '{head}' изменён"
     desc = re.search(r'<meta name="description" content="([^"]+)"', html).group(1)
