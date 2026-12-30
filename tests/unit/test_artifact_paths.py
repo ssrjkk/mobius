@@ -275,6 +275,19 @@ class TestPixelDiffFormula:
         assert below == 0.0
         assert at_floor == 100.0
 
+        # One changed pixel on a real-sized image must not round to zero before
+        # applying a strict difference threshold or producing an artifact.
+        baseline = Image.new("RGB", (1500, 1500), (0, 0, 0))
+        current = baseline.copy()
+        current.putpixel((0, 0), (255, 255, 255))
+        vr = _vr(tmp_path, current)
+        baseline.save(tmp_path / "b" / "precision.png")
+        result = vr.compare("precision", threshold_pct=0.0)
+        assert result.match is False
+        assert result.diff_percentage == pytest.approx(100 / (1500 * 1500))
+        assert result.diff_path is not None and Path(result.diff_path).is_file()
+        assert "MISMATCH: <0.01%" in result.summary()
+
     def test_identical_images_zero(self, tmp_path):
         vr = _vr(tmp_path)
         a = Image.new("RGB", (4, 4), (7, 7, 7))

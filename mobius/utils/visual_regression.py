@@ -39,7 +39,8 @@ class VisualDiffResult:
         if self.reason:
             return f"Visual diff skipped: {self.reason}"
         status = "MATCH" if self.match else "MISMATCH"
-        return f"{status}: {self.diff_percentage:.2f}% pixels differ"
+        percentage = "<0.01%" if 0 < self.diff_percentage < 0.01 else f"{self.diff_percentage:.2f}%"
+        return f"{status}: {percentage} pixels differ"
 
 
 class VisualRegression:
@@ -145,7 +146,7 @@ class VisualRegression:
         """
         Возвращает (доля изменённых пикселей в процентах, карта-разница).
 
-        Возвращаемое число: доля (0.0–100.0, округление до 4 знаков) пикселей,
+        Возвращаемое число: доля (0.0–100.0, без предварительного округления) пикселей,
         у которых МАКСИМАЛЬНАЯ поканальная |разница| >= _NOISE_FLOOR (10/255)
         от общего числа пикселей. Входные изображения сначала приводятся к
         общей моде (_common_mode), поэтому гистограмма всегда одноканальная
@@ -167,7 +168,7 @@ class VisualRegression:
         total_pixels = magnitude.width * magnitude.height
         changed_pixels = sum(histogram[_NOISE_FLOOR:])
         diff_pct = (changed_pixels / total_pixels) * 100
-        return round(diff_pct, 4), diff
+        return diff_pct, diff
 
     @staticmethod
     def _common_mode(baseline: Image.Image, current: Image.Image) -> str:
