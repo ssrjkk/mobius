@@ -144,6 +144,11 @@ class VisualRegression:
         diff_path = None
         if diff_pct > 0:
             diff_path = artifact_path(self._diff_dir, f"{name}_diff", ".png")
+            # In an RGBA difference the alpha band is a *delta*, not opacity.
+            # Saving it directly hides RGB-only changes and paints alpha-only
+            # changes black. Show the strongest channel delta on an opaque map.
+            if diff_image.mode == "RGBA":
+                diff_image = functools.reduce(ImageChops.lighter, diff_image.split())
             diff_image.save(diff_path)
 
         return VisualDiffResult(

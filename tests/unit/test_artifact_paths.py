@@ -378,3 +378,20 @@ class TestPixelDiffFormula:
             for y in range(50):
                 current.putpixel((x, y), (255, 255, 255))
         assert vr._pixel_diff(baseline, current)[0] == 50.0
+
+
+def test_rgba_diff_artifact_shows_both_color_and_opacity_changes(tmp_path):
+    baseline = Image.new("RGBA", (3, 1), (0, 0, 0, 255))
+    current = baseline.copy()
+    current.putpixel((0, 0), (255, 0, 0, 255))
+    current.putpixel((1, 0), (0, 0, 0, 0))
+    vr = _vr(tmp_path, current)
+    baseline.save(tmp_path / "b" / "rgba-review.png")
+
+    result = vr.compare("rgba-review", threshold_pct=0)
+    assert not result.match and result.diff_path is not None
+    with Image.open(result.diff_path) as artifact:
+        overlay = artifact.convert("RGBA")
+        shown = Image.alpha_composite(Image.new("RGBA", overlay.size, "black"), overlay)
+        assert shown.getpixel((0, 0)) != shown.getpixel((2, 0))
+        assert shown.getpixel((1, 0)) != shown.getpixel((2, 0))
