@@ -12,6 +12,8 @@ from __future__ import annotations
 import base64
 import io
 import json
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -266,6 +268,21 @@ class TestVisualRegression:
         d.get_screenshot_as_base64.return_value = self._make_screenshot_b64(color=(255, 255, 255))
         with pytest.raises(AssertionError, match="Visual regression"):
             vr.assert_matches("screen5")
+
+        # Under optimized Python the user-visible check must still fail.
+        code = """
+from mobius.utils.visual_regression import VisualDiffResult, VisualRegression
+vr = object.__new__(VisualRegression)
+vr.compare = lambda *args: VisualDiffResult(False, 100.0, "baseline", "actual")
+try:
+    vr.assert_matches("fixture")
+except AssertionError:
+    raise SystemExit(0)
+raise SystemExit("visual mismatch was incorrectly accepted with -O")
+"""
+        subprocess.run(
+            [sys.executable, "-O", "-c", code], check=True, capture_output=True, timeout=30
+        )
 
     def test_assert_matches_passes_on_match(self, tmp_path):
         d = MagicMock()

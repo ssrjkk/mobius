@@ -191,7 +191,8 @@ class VisualRegression:
 
     def assert_matches(self, name: str, threshold_pct: float | None = None) -> None:
         result = self.compare(name, threshold_pct)
-        assert result.match, (
-            f"Visual regression on '{name}': {result.summary()} "
-            f"(baseline={result.baseline_path}, diff={result.diff_path})"
-        )
+        if not result.match:
+            raise AssertionError(
+                f"Visual regression on '{name}': {result.summary()} "
+                f"(baseline={result.baseline_path}, diff={result.diff_path})"
+            )
