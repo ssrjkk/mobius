@@ -72,9 +72,9 @@ class VisualRegression:
         self._diff_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
-    def _open_rgb(source: str | Path | BinaryIO) -> Image.Image:
+    def _open_image(source: str | Path | BinaryIO) -> Image.Image:
         """
-        Открывает PNG и приводит его к 'RGB'.
+        Открывает PNG в RGB или RGBA, не теряя прозрачность.
 
         Защита для изображений из недоверенных источников (baseline-ы с
         устройства, base64 со скриншота):
@@ -87,13 +87,14 @@ class VisualRegression:
         """
         try:
             with Image.open(source) as image:
-                return image.convert("RGB")
+                has_alpha = "A" in image.getbands() or "transparency" in image.info
+                return image.convert("RGBA" if has_alpha else "RGB")
         except Image.DecompressionBombError as exc:
             raise ValueError(f"image exceeds Pillow pixel budget MAX_IMAGE_PIXELS: {exc}") from exc
 
     def _take_screenshot(self) -> Image.Image:
         png_bytes = base64.b64decode(self._driver.get_screenshot_as_base64())
-        return self._open_rgb(io.BytesIO(png_bytes))
+        return self._open_image(io.BytesIO(png_bytes))
 
     def compare(self, name: str, threshold_pct: float | None = None) -> VisualDiffResult:
         """
@@ -118,7 +119,7 @@ class VisualRegression:
                 reason="baseline created (first run)",
             )
 
-        baseline = self._open_rgb(baseline_path)
+        baseline = self._open_image(baseline_path)
 
         if baseline.size != current.size:
             return VisualDiffResult(

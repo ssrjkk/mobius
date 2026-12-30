@@ -332,6 +332,26 @@ class TestPixelDiffFormula:
         assert pct == 50.0
         assert diff.mode == "RGBA"
 
+        # Exercise PNG decode and the public compare path, not only the math.
+        vr = _vr(tmp_path, current)
+        baseline.save(tmp_path / "b" / "alpha.png")
+        result = vr.compare("alpha", threshold_pct=0.0)
+        assert result.match is False
+        assert result.diff_percentage == 50.0
+        with Image.open(result.actual_path) as saved:
+            assert saved.mode == "RGBA"
+
+        # Palette PNGs may carry transparency metadata instead of an A band.
+        palette = Image.new("P", (2, 1), 0)
+        palette.putpalette([0, 0, 0] * 256)
+        palette.putpixel((1, 0), 1)
+        palette.info["transparency"] = 0
+        vr = _vr(tmp_path, palette)
+        baseline.save(tmp_path / "b" / "palette.png")
+        result = vr.compare("palette", threshold_pct=0.0)
+        assert result.match is False
+        assert result.diff_percentage == 50.0
+
     def test_mixed_modes_without_alpha_converge_to_rgb(self, tmp_path):
         vr = _vr(tmp_path)
         baseline = Image.new("L", (2, 1), 0)
