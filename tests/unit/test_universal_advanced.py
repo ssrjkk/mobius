@@ -811,6 +811,13 @@ class TestScreenRecorder:
         rec.start()
         assert rec.stop_and_save("x") is None
         assert rec.is_recording is False
+        d.stop_recording_screen.side_effect = None
+        for malformed in ("", "!!!", "YWJj!!!"):
+            assert rec.start() is True
+            d.stop_recording_screen.return_value = malformed
+            assert rec.stop_and_save("x") is None
+            assert rec.is_recording is False
+            assert not (tmp_path / "x.mp4").exists()
 
     def test_discard(self, tmp_path):
         d = MagicMock()
@@ -831,15 +838,24 @@ class TestScreenRecorder:
         d.stop_recording_screen.return_value = base64.b64encode(b"video").decode()
         rec = ScreenRecorder(d, output_dir=str(tmp_path))
         with rec.record_test("my_test", save_on=True):
-            pass
-        assert (tmp_path / "my_test.mp4").exists()
+            with rec.record_test("nested", save_on=True):
+                assert rec.is_recording
+            assert rec.is_recording
+            d.stop_recording_screen.assert_not_called()
+            assert not (tmp_path / "nested.mp4").exists()
+        assert (tmp_path / "my_test.mp4").read_bytes() == b"video"
+        d.stop_recording_screen.assert_called_once()
 
     def test_record_test_context_manager_discards_on_false(self, tmp_path):
         d = MagicMock()
         rec = ScreenRecorder(d, output_dir=str(tmp_path))
         with rec.record_test("my_test2", save_on=False):
-            pass
+            with rec.record_test("nested_discard", save_on=False):
+                assert rec.is_recording
+            assert rec.is_recording
+            d.stop_recording_screen.assert_not_called()
         assert not (tmp_path / "my_test2.mp4").exists()
+        d.stop_recording_screen.assert_called_once()
 
 
 # ── AppConfig / ConfigDrivenScreen ───────────────────────────────────────────

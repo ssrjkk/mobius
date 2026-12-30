@@ -60,7 +60,9 @@ class ScreenRecorder:
             self._recording = False
             if isinstance(encoded, bytes):
                 encoded = encoded.decode()
-            data = base64.b64decode(encoded)
+            data = base64.b64decode("".join(encoded.split()), validate=True)
+            if not data:
+                raise ValueError("recording did not contain video data")
             path.write_bytes(data)
             return str(path)
         except Exception as e:
@@ -91,11 +93,13 @@ class ScreenRecorder:
             with recorder.record_test("test_checkout", save_on=test_failed):
                 run_test_steps()
         """
-        self.start()
+        started = self.start()
         try:
             yield
         finally:
-            if save_on:
-                self.stop_and_save(test_name)
-            else:
-                self.discard()
+            # A nested context (or a failed start) does not own the recording.
+            if started:
+                if save_on:
+                    self.stop_and_save(test_name)
+                else:
+                    self.discard()
