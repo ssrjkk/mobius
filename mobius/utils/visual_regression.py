@@ -37,7 +37,8 @@ class VisualDiffResult:
 
     def summary(self) -> str:
         if self.reason:
-            return f"Visual diff skipped: {self.reason}"
+            status = "Visual diff skipped" if self.match else "MISMATCH"
+            return f"{status}: {self.reason}"
         status = "MATCH" if self.match else "MISMATCH"
         percentage = "<0.01%" if 0 < self.diff_percentage < 0.01 else f"{self.diff_percentage:.2f}%"
         return f"{status}: {percentage} pixels differ"

@@ -238,6 +238,8 @@ class TestVisualRegression:
         result = vr.compare("screen3")
         assert result.match is False
         assert "size mismatch" in result.reason
+        assert "MISMATCH" in result.summary()
+        assert "skipped" not in result.summary()
 
     def test_update_baseline(self, tmp_path):
         d = MagicMock()
