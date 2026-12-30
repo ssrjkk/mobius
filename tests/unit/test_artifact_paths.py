@@ -85,8 +85,13 @@ class TestArtifactPathRules:
         unc = artifact_path(tmp_path, "\\\\server\\share\\x", ".png")
         assert unc.parent == tmp_path.resolve()
 
-    def test_ordinary_names_unchanged(self, tmp_path):
+    def test_ordinary_and_reserved_device_names(self, tmp_path):
         assert artifact_path(tmp_path, "login_screen", ".png").name == "login_screen.png"
+        for name in ("CON", "nul", "PrN", "AUX", "COM1", "lpt9", "con "):
+            with pytest.raises(ValueError, match="reserved"):
+                artifact_path(tmp_path, name, ".png")
+        for name in ("com10", "lpt0", "console", "auxiliary"):
+            assert artifact_path(tmp_path, name, ".png").name == f"{name}.png"
 
     def test_leading_dot_segment_neutralized(self, tmp_path):
         path = artifact_path(tmp_path, ".hidden", ".png")

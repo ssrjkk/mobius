@@ -52,6 +52,10 @@ def artifact_path(base_dir: Path, name: str, suffix: str) -> Path:
     safe = _UNSAFE_CHARS.sub("_", name).strip()
     if not safe:
         raise ValueError(f"artifact name {name!r} is empty after sanitization")
+    # Windows device names are special even with a file extension. Reject them
+    # on all platforms so local artifacts have portable filenames.
+    if re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", safe, re.IGNORECASE):
+        raise ValueError(f"artifact name {name!r} is a reserved device name")
     base = base_dir.resolve()
     path = (base / f"{safe}{suffix}").resolve()
     if not path.is_relative_to(base):
