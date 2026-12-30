@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import allure
 
@@ -70,10 +71,11 @@ class ScreenshotUtils:
         self._dir.mkdir(parents=True, exist_ok=True)
 
     def take(self, name: str = "") -> Path:
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        ts = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid4().hex}"
         stem = f"{name}_{ts}" if name else f"screenshot_{ts}"
         path = artifact_path(self._dir, stem, ".png")
-        self._driver.save_screenshot(str(path))
+        if self._driver.save_screenshot(str(path)) is False:
+            raise OSError("driver failed to save screenshot")
         return path
 
     def take_allure(self) -> bytes:
@@ -90,7 +92,10 @@ class ScreenshotUtils:
                 name,
                 e,
             )
-            self.take(name)
+            try:
+                self.take(name)
+            except Exception as fallback_error:
+                logger.warning("Local screenshot fallback failed: %s", fallback_error)
 
     def attach_page_source(self, name: str = "Page source") -> None:
         try:

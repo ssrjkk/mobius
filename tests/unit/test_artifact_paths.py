@@ -133,6 +133,36 @@ class TestScreenshotTraversal:
         assert default.name.startswith("screenshot_")
         assert named.parent == shots.resolve() == default.parent
 
+    def test_repeated_named_capture_preserves_both_files(self, tmp_path, monkeypatch):
+        from datetime import datetime
+
+        fixed_clock = MagicMock()
+        fixed_clock.now.return_value = datetime(2026, 1, 1)
+        monkeypatch.setattr("mobius.utils.screenshot.datetime", fixed_clock)
+        driver = MagicMock()
+        payloads = iter((b"first", b"second"))
+        driver.save_screenshot.side_effect = lambda path: Path(path).write_bytes(next(payloads))
+        ss = ScreenshotUtils(driver, str(tmp_path))
+        first = ss.take("login")
+        second = ss.take("login")
+        assert first != second
+        assert first.read_bytes() == b"first"
+        assert second.read_bytes() == b"second"
+
+    def test_failed_capture_does_not_report_a_path(self, tmp_path):
+        driver = MagicMock()
+        driver.save_screenshot.return_value = False
+        with pytest.raises(OSError, match="screenshot"):
+            ScreenshotUtils(driver, str(tmp_path)).take("login")
+
+    def test_failed_allure_and_local_fallback_are_logged(self, tmp_path, caplog):
+        driver = MagicMock()
+        driver.get_screenshot_as_png.side_effect = RuntimeError("fixture attachment")
+        driver.save_screenshot.return_value = False
+        ScreenshotUtils(driver, str(tmp_path)).attach_to_allure("login")
+        assert "Local screenshot fallback failed" in caplog.text
+        assert not list(tmp_path.glob("*.png"))
+
 
 # ── ScreenRecorder.stop_and_save ─────────────────────────────────────────────
 
