@@ -67,8 +67,10 @@ class VisualRegression:
         threshold_pct: float = 0.5,
     ) -> None:
         self._driver = driver
-        self._baseline_dir = Path(baseline_dir)
-        self._diff_dir = Path(diff_dir)
+        # Resolve relative directories at configuration time. Comparing or
+        # updating later must not select a different baseline after chdir().
+        self._baseline_dir = Path(baseline_dir).absolute()
+        self._diff_dir = Path(diff_dir).absolute()
         self._threshold = self._validated_threshold(threshold_pct)
         self._baseline_dir.mkdir(parents=True, exist_ok=True)
         self._diff_dir.mkdir(parents=True, exist_ok=True)

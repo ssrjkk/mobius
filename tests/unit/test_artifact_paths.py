@@ -220,14 +220,55 @@ class TestVisualRegressionTraversal:
             vr.update_baseline("../..//escape")
         assert _fs_snapshot(tmp_path) == before
 
-    def test_compare_separators_produce_usable_files(self, tmp_path):
-        vr = _vr(tmp_path)
+    def test_compare_separators_produce_usable_files(self, tmp_path, monkeypatch):
+        original_dir, other_dir = tmp_path / "original", tmp_path / "other"
+        original_dir.mkdir()
+        (other_dir / "b").mkdir(parents=True)
+        (other_dir / "d").mkdir(parents=True)
+        monkeypatch.chdir(original_dir)
+
+        driver = MagicMock()
+        first_image = Image.new("RGB", (10, 10), (5, 5, 5))
+        driver.get_screenshot_as_base64.return_value = _png_b64(first_image)
+        vr = VisualRegression(driver, baseline_dir="b", diff_dir="d")
         result = vr.compare("catalog/item 5")
-        baseline = tmp_path / "b" / "catalog_item 5.png"
+        baseline = original_dir / "b" / "catalog_item 5.png"
+        actual = original_dir / "d" / "catalog_item 5_actual.png"
         assert result.reason == "baseline created (first run)"
         assert baseline.resolve() == Path(result.baseline_path)
         assert baseline.exists()
-        assert (tmp_path / "d" / "catalog_item 5_actual.png").exists()
+        assert actual.exists()
+
+        # Another working directory may contain a valid but unrelated baseline
+        # and comparison artifact with the same relative filenames.
+        second_image = Image.new("RGB", (10, 10), (100, 100, 100))
+        unrelated = other_dir / "b" / baseline.name
+        unrelated_actual = other_dir / "d" / actual.name
+        second_image.save(unrelated)
+        first_image.save(unrelated_actual)
+        unrelated_bytes = unrelated.read_bytes()
+        unrelated_actual_bytes = unrelated_actual.read_bytes()
+        baseline_bytes = baseline.read_bytes()
+        monkeypatch.chdir(other_dir)
+        driver.get_screenshot_as_base64.return_value = _png_b64(second_image)
+
+        result = vr.compare("catalog/item 5", threshold_pct=0)
+        assert not result.match and result.diff_percentage == 100
+        assert Path(result.baseline_path) == baseline
+        assert Path(result.actual_path) == actual
+        assert result.diff_path and Path(result.diff_path).parent == original_dir / "d"
+        assert baseline.read_bytes() == baseline_bytes
+        assert unrelated_actual.read_bytes() == unrelated_actual_bytes
+        assert unrelated.read_bytes() == unrelated_bytes
+
+        # Updating a baseline is explicit; it must also stay tied to the
+        # originally configured directory.
+        vr.update_baseline("catalog/item 5")
+        with Image.open(baseline) as updated:
+            assert updated.getpixel((0, 0)) == (100, 100, 100)
+        assert unrelated.read_bytes() == unrelated_bytes
+        assert vr.compare("catalog/item 5", threshold_pct=0).match
+
 
     def test_baseline_name_from_device_cannot_climb_out(self, tmp_path):
         vr = _vr(tmp_path)
