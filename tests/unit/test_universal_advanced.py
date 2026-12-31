@@ -158,6 +158,42 @@ class TestVisualRegression:
         img.save(buf, format="PNG")
         return base64.b64encode(buf.getvalue()).decode()
 
+    def _assert_report_encoding_failure_preserves_files(self, vr, name, result, failing_save):
+        from PIL import Image
+
+        original = {
+            Path(path): Path(path).read_bytes()
+            for path in (result.baseline_path, result.actual_path, result.diff_path)
+            if path is not None
+        }
+        dirs = {path.parent for path in original}
+        entries = {entry for directory in dirs for entry in directory.iterdir()}
+        png_encoder = Image.SAVE["PNG"]
+        calls = 0
+
+        def fail_selected_encoder(image, stream, filename):
+            nonlocal calls
+            calls += 1
+            if calls == failing_save:
+                stream.write(b"partial")
+                raise OSError("disk full")
+            return png_encoder(image, stream, filename)
+
+        with patch.dict(Image.SAVE, PNG=fail_selected_encoder):
+            with pytest.raises(OSError, match="disk full"):
+                vr.compare(name)
+        for path, content in original.items():
+            assert path.read_bytes() == content
+        assert {entry for directory in dirs for entry in directory.iterdir()} == entries
+
+        # The comparison can be retried normally after a transient write error.
+        retry = vr.compare(name)
+        assert not retry.match and retry.diff_percentage == result.diff_percentage
+        for path in (retry.actual_path, retry.diff_path):
+            assert path is not None
+            with Image.open(path) as image:
+                image.verify()
+
     def test_first_run_creates_baseline(self, tmp_path):
         d = MagicMock()
         d.get_screenshot_as_base64.return_value = self._make_screenshot_b64()
@@ -194,6 +230,8 @@ class TestVisualRegression:
         result = vr.compare("screen2")  # white — completely different
         assert result.match is False
         assert result.diff_percentage == 100.0  # каждый пиксель изменился
+
+        self._assert_report_encoding_failure_preserves_files(vr, "screen2", result, 1)
 
         # Invalid tolerance must not turn a failed comparison into a match.
         for invalid in (-1.0, 101.0, float("nan"), float("inf")):
@@ -242,6 +280,8 @@ class TestVisualRegression:
         assert 45 <= result.diff_percentage <= 55, (
             f"Expected ~50% diff for half-changed image, got {result.diff_percentage}%"
         )
+
+        self._assert_report_encoding_failure_preserves_files(vr, "half_diff", result, 2)
 
     def test_size_mismatch_detected(self, tmp_path):
         d = MagicMock()

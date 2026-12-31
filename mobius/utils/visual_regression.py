@@ -107,11 +107,11 @@ class VisualRegression:
         return self._open_image(io.BytesIO(png_bytes))
 
     @staticmethod
-    def _save_baseline(current: Image.Image, path: Path) -> None:
+    def _save_png_atomically(current: Image.Image, path: Path) -> None:
         # Encode beside the destination so an interrupted write never truncates
-        # a previously approved baseline. Replace only when encoding succeeds.
+        # a previous valid PNG. Replace only when encoding succeeds.
         with TemporaryDirectory(dir=path.parent) as staging:
-            staged = Path(staging) / "baseline.png"
+            staged = Path(staging) / "image.png"
             current.save(staged)
             if path.exists():
                 copymode(path, staged)
@@ -132,10 +132,10 @@ class VisualRegression:
         actual_path = artifact_path(self._diff_dir, f"{name}_actual", ".png")
 
         current = self._take_screenshot()
-        current.save(actual_path)
+        self._save_png_atomically(current, actual_path)
 
         if not baseline_path.exists():
-            self._save_baseline(current, baseline_path)
+            self._save_png_atomically(current, baseline_path)
             return VisualDiffResult(
                 match=True,
                 diff_percentage=0.0,
@@ -164,7 +164,7 @@ class VisualRegression:
             # changes black. Show the strongest channel delta on an opaque map.
             if diff_image.mode == "RGBA":
                 diff_image = functools.reduce(ImageChops.lighter, diff_image.split())
-            diff_image.save(diff_path)
+            self._save_png_atomically(diff_image, diff_path)
 
         return VisualDiffResult(
             match=diff_pct <= threshold,
@@ -218,7 +218,7 @@ class VisualRegression:
     def update_baseline(self, name: str) -> None:
         """Явно перезаписывает baseline текущим скриншотом — после review UI изменений."""
         current = self._take_screenshot()
-        self._save_baseline(current, artifact_path(self._baseline_dir, name, ".png"))
+        self._save_png_atomically(current, artifact_path(self._baseline_dir, name, ".png"))
 
     def assert_matches(self, name: str, threshold_pct: float | None = None) -> None:
         result = self.compare(name, threshold_pct)
