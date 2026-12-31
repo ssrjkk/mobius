@@ -39,10 +39,25 @@ def _ci_collected() -> int:
     """Сколько тестов реально исполнит CI: та же выборка, что в ci.yml."""
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "tests/unit/", "tests/api/",
-         "-m", "unit or api", "--collect-only", "-q", "--no-cov",
-         "-p", "no:cacheprovider"],
-        cwd=ROOT, capture_output=True, text=True, env=env, timeout=240,
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/unit/",
+            "tests/api/",
+            "-m",
+            "unit or api",
+            "--collect-only",
+            "-q",
+            "--no-cov",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=240,
     )
     assert proc.returncode == 0, f"collect-only упал:\n{proc.stdout[-1500:]}\n{proc.stderr[-1500:]}"
     ids = [ln for ln in proc.stdout.splitlines() if "::" in ln]
@@ -67,7 +82,9 @@ def _printed_counts(html: str) -> dict[str, int]:
     for name, match in spots.items():
         assert match, f"на витрине не нашлось места цифры: {name}"
         out[name] = int(match.group(1))
-    assert html.count(f">{out['metric']}<") == 1, "CI-число должно встречаться в видимом теле ровно один раз"
+    assert html.count(f">{out['metric']}<") == 1, (
+        "CI-число должно встречаться в видимом теле ровно один раз"
+    )
     return out
 
 

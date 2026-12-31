@@ -15,6 +15,8 @@ import functools
 import io
 from dataclasses import dataclass
 from pathlib import Path
+from shutil import copymode
+from tempfile import TemporaryDirectory
 from typing import Any, BinaryIO
 
 from PIL import Image, ImageChops
@@ -37,9 +39,11 @@ class VisualDiffResult:
 
     def summary(self) -> str:
         if self.reason:
-            return f"Visual diff skipped: {self.reason}"
+            status = "Visual diff skipped" if self.match else "MISMATCH"
+            return f"{status}: {self.reason}"
         status = "MATCH" if self.match else "MISMATCH"
-        return f"{status}: {self.diff_percentage:.2f}% pixels differ"
+        percentage = "<0.01%" if 0 < self.diff_percentage < 0.01 else f"{self.diff_percentage:.2f}%"
+        return f"{status}: {percentage} pixels differ"
 
 
 class VisualRegression:
@@ -63,16 +67,24 @@ class VisualRegression:
         threshold_pct: float = 0.5,
     ) -> None:
         self._driver = driver
-        self._baseline_dir = Path(baseline_dir)
-        self._diff_dir = Path(diff_dir)
-        self._threshold = threshold_pct
+        # Resolve relative directories at configuration time. Comparing or
+        # updating later must not select a different baseline after chdir().
+        self._baseline_dir = Path(baseline_dir).absolute()
+        self._diff_dir = Path(diff_dir).absolute()
+        self._threshold = self._validated_threshold(threshold_pct)
         self._baseline_dir.mkdir(parents=True, exist_ok=True)
         self._diff_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
-    def _open_rgb(source: str | Path | BinaryIO) -> Image.Image:
+    def _validated_threshold(threshold_pct: float) -> float:
+        if not isinstance(threshold_pct, int | float) or not 0.0 <= threshold_pct <= 100.0:
+            raise ValueError("threshold_pct must be a number between 0 and 100")
+        return threshold_pct
+
+    @staticmethod
+    def _open_image(source: str | Path | BinaryIO) -> Image.Image:
         """
-        Открывает PNG и приводит его к 'RGB'.
+        Открывает PNG в RGB или RGBA, не теряя прозрачность.
 
         Защита для изображений из недоверенных источников (baseline-ы с
         устройства, base64 со скриншота):
@@ -85,13 +97,25 @@ class VisualRegression:
         """
         try:
             with Image.open(source) as image:
-                return image.convert("RGB")
+                has_alpha = "A" in image.getbands() or "transparency" in image.info
+                return image.convert("RGBA" if has_alpha else "RGB")
         except Image.DecompressionBombError as exc:
             raise ValueError(f"image exceeds Pillow pixel budget MAX_IMAGE_PIXELS: {exc}") from exc
 
     def _take_screenshot(self) -> Image.Image:
         png_bytes = base64.b64decode(self._driver.get_screenshot_as_base64())
-        return self._open_rgb(io.BytesIO(png_bytes))
+        return self._open_image(io.BytesIO(png_bytes))
+
+    @staticmethod
+    def _save_png_atomically(current: Image.Image, path: Path) -> None:
+        # Encode beside the destination so an interrupted write never truncates
+        # a previous valid PNG. Replace only when encoding succeeds.
+        with TemporaryDirectory(dir=path.parent) as staging:
+            staged = Path(staging) / "image.png"
+            current.save(staged)
+            if path.exists():
+                copymode(path, staged)
+            staged.replace(path)
 
     def compare(self, name: str, threshold_pct: float | None = None) -> VisualDiffResult:
         """
@@ -99,15 +123,19 @@ class VisualRegression:
         Если baseline не существует — создаёт его и возвращает match=True
         (первый прогон всегда проходит, как в snapshot-тестировании).
         """
-        threshold = threshold_pct if threshold_pct is not None else self._threshold
+        threshold = (
+            self._validated_threshold(threshold_pct)
+            if threshold_pct is not None
+            else self._threshold
+        )
         baseline_path = artifact_path(self._baseline_dir, name, ".png")
         actual_path = artifact_path(self._diff_dir, f"{name}_actual", ".png")
 
         current = self._take_screenshot()
-        current.save(actual_path)
+        self._save_png_atomically(current, actual_path)
 
         if not baseline_path.exists():
-            current.save(baseline_path)
+            self._save_png_atomically(current, baseline_path)
             return VisualDiffResult(
                 match=True,
                 diff_percentage=0.0,
@@ -116,7 +144,7 @@ class VisualRegression:
                 reason="baseline created (first run)",
             )
 
-        baseline = self._open_rgb(baseline_path)
+        baseline = self._open_image(baseline_path)
 
         if baseline.size != current.size:
             return VisualDiffResult(
@@ -131,7 +159,12 @@ class VisualRegression:
         diff_path = None
         if diff_pct > 0:
             diff_path = artifact_path(self._diff_dir, f"{name}_diff", ".png")
-            diff_image.save(diff_path)
+            # In an RGBA difference the alpha band is a *delta*, not opacity.
+            # Saving it directly hides RGB-only changes and paints alpha-only
+            # changes black. Show the strongest channel delta on an opaque map.
+            if diff_image.mode == "RGBA":
+                diff_image = functools.reduce(ImageChops.lighter, diff_image.split())
+            self._save_png_atomically(diff_image, diff_path)
 
         return VisualDiffResult(
             match=diff_pct <= threshold,
@@ -145,7 +178,7 @@ class VisualRegression:
         """
         Возвращает (доля изменённых пикселей в процентах, карта-разница).
 
-        Возвращаемое число: доля (0.0–100.0, округление до 4 знаков) пикселей,
+        Возвращаемое число: доля (0.0–100.0, без предварительного округления) пикселей,
         у которых МАКСИМАЛЬНАЯ поканальная |разница| >= _NOISE_FLOOR (10/255)
         от общего числа пикселей. Входные изображения сначала приводятся к
         общей моде (_common_mode), поэтому гистограмма всегда одноканальная
@@ -167,7 +200,7 @@ class VisualRegression:
         total_pixels = magnitude.width * magnitude.height
         changed_pixels = sum(histogram[_NOISE_FLOOR:])
         diff_pct = (changed_pixels / total_pixels) * 100
-        return round(diff_pct, 4), diff
+        return diff_pct, diff
 
     @staticmethod
     def _common_mode(baseline: Image.Image, current: Image.Image) -> str:
@@ -185,11 +218,12 @@ class VisualRegression:
     def update_baseline(self, name: str) -> None:
         """Явно перезаписывает baseline текущим скриншотом — после review UI изменений."""
         current = self._take_screenshot()
-        current.save(artifact_path(self._baseline_dir, name, ".png"))
+        self._save_png_atomically(current, artifact_path(self._baseline_dir, name, ".png"))
 
     def assert_matches(self, name: str, threshold_pct: float | None = None) -> None:
         result = self.compare(name, threshold_pct)
-        assert result.match, (
-            f"Visual regression on '{name}': {result.summary()} "
-            f"(baseline={result.baseline_path}, diff={result.diff_path})"
-        )
+        if not result.match:
+            raise AssertionError(
+                f"Visual regression on '{name}': {result.summary()} "
+                f"(baseline={result.baseline_path}, diff={result.diff_path})"
+            )

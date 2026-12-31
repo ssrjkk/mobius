@@ -29,7 +29,7 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 def checked_package(package: str, *, caller: str) -> str:
     """Возвращает имя пакета или падает, если его нельзя безопасно отправить в shell."""
-    if not _PACKAGE_RE.match(package or ""):
+    if not _PACKAGE_RE.fullmatch(package or ""):
         raise ValueError(
             f"{caller}: '{package}' is not a valid Android package name "
             "(expected a reverse-DOM value like 'com.example.app'). Refusing to "
@@ -41,7 +41,7 @@ def checked_package(package: str, *, caller: str) -> str:
 
 def checked_phone(phone_number: str, *, caller: str) -> str:
     """Возвращает номер телефона в формате, безопасном для консоли эмулятора."""
-    if not _PHONE_RE.match(phone_number or ""):
+    if not _PHONE_RE.fullmatch(phone_number or ""):
         raise ValueError(
             f"{caller}: '{phone_number}' is not a plain phone number "
             "(digits, optional leading '+'). Refusing to send it to the emulator "

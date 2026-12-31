@@ -85,8 +85,13 @@ class TestArtifactPathRules:
         unc = artifact_path(tmp_path, "\\\\server\\share\\x", ".png")
         assert unc.parent == tmp_path.resolve()
 
-    def test_ordinary_names_unchanged(self, tmp_path):
+    def test_ordinary_and_reserved_device_names(self, tmp_path):
         assert artifact_path(tmp_path, "login_screen", ".png").name == "login_screen.png"
+        for name in ("CON", "nul", "PrN", "AUX", "COM1", "lpt9", "con "):
+            with pytest.raises(ValueError, match="reserved"):
+                artifact_path(tmp_path, name, ".png")
+        for name in ("com10", "lpt0", "console", "auxiliary"):
+            assert artifact_path(tmp_path, name, ".png").name == f"{name}.png"
 
     def test_leading_dot_segment_neutralized(self, tmp_path):
         path = artifact_path(tmp_path, ".hidden", ".png")
@@ -127,6 +132,36 @@ class TestScreenshotTraversal:
         assert named.exists()
         assert default.name.startswith("screenshot_")
         assert named.parent == shots.resolve() == default.parent
+
+    def test_repeated_named_capture_preserves_both_files(self, tmp_path, monkeypatch):
+        from datetime import datetime
+
+        fixed_clock = MagicMock()
+        fixed_clock.now.return_value = datetime(2026, 1, 1)
+        monkeypatch.setattr("mobius.utils.screenshot.datetime", fixed_clock)
+        driver = MagicMock()
+        payloads = iter((b"first", b"second"))
+        driver.save_screenshot.side_effect = lambda path: Path(path).write_bytes(next(payloads))
+        ss = ScreenshotUtils(driver, str(tmp_path))
+        first = ss.take("login")
+        second = ss.take("login")
+        assert first != second
+        assert first.read_bytes() == b"first"
+        assert second.read_bytes() == b"second"
+
+    def test_failed_capture_does_not_report_a_path(self, tmp_path):
+        driver = MagicMock()
+        driver.save_screenshot.return_value = False
+        with pytest.raises(OSError, match="screenshot"):
+            ScreenshotUtils(driver, str(tmp_path)).take("login")
+
+    def test_failed_allure_and_local_fallback_are_logged(self, tmp_path, caplog):
+        driver = MagicMock()
+        driver.get_screenshot_as_png.side_effect = RuntimeError("fixture attachment")
+        driver.save_screenshot.return_value = False
+        ScreenshotUtils(driver, str(tmp_path)).attach_to_allure("login")
+        assert "Local screenshot fallback failed" in caplog.text
+        assert not list(tmp_path.glob("*.png"))
 
 
 # ── ScreenRecorder.stop_and_save ─────────────────────────────────────────────
@@ -185,14 +220,55 @@ class TestVisualRegressionTraversal:
             vr.update_baseline("../..//escape")
         assert _fs_snapshot(tmp_path) == before
 
-    def test_compare_separators_produce_usable_files(self, tmp_path):
-        vr = _vr(tmp_path)
+    def test_compare_separators_produce_usable_files(self, tmp_path, monkeypatch):
+        original_dir, other_dir = tmp_path / "original", tmp_path / "other"
+        original_dir.mkdir()
+        (other_dir / "b").mkdir(parents=True)
+        (other_dir / "d").mkdir(parents=True)
+        monkeypatch.chdir(original_dir)
+
+        driver = MagicMock()
+        first_image = Image.new("RGB", (10, 10), (5, 5, 5))
+        driver.get_screenshot_as_base64.return_value = _png_b64(first_image)
+        vr = VisualRegression(driver, baseline_dir="b", diff_dir="d")
         result = vr.compare("catalog/item 5")
-        baseline = tmp_path / "b" / "catalog_item 5.png"
+        baseline = original_dir / "b" / "catalog_item 5.png"
+        actual = original_dir / "d" / "catalog_item 5_actual.png"
         assert result.reason == "baseline created (first run)"
         assert baseline.resolve() == Path(result.baseline_path)
         assert baseline.exists()
-        assert (tmp_path / "d" / "catalog_item 5_actual.png").exists()
+        assert actual.exists()
+
+        # Another working directory may contain a valid but unrelated baseline
+        # and comparison artifact with the same relative filenames.
+        second_image = Image.new("RGB", (10, 10), (100, 100, 100))
+        unrelated = other_dir / "b" / baseline.name
+        unrelated_actual = other_dir / "d" / actual.name
+        second_image.save(unrelated)
+        first_image.save(unrelated_actual)
+        unrelated_bytes = unrelated.read_bytes()
+        unrelated_actual_bytes = unrelated_actual.read_bytes()
+        baseline_bytes = baseline.read_bytes()
+        monkeypatch.chdir(other_dir)
+        driver.get_screenshot_as_base64.return_value = _png_b64(second_image)
+
+        result = vr.compare("catalog/item 5", threshold_pct=0)
+        assert not result.match and result.diff_percentage == 100
+        assert Path(result.baseline_path) == baseline
+        assert Path(result.actual_path) == actual
+        assert result.diff_path and Path(result.diff_path).parent == original_dir / "d"
+        assert baseline.read_bytes() == baseline_bytes
+        assert unrelated_actual.read_bytes() == unrelated_actual_bytes
+        assert unrelated.read_bytes() == unrelated_bytes
+
+        # Updating a baseline is explicit; it must also stay tied to the
+        # originally configured directory.
+        vr.update_baseline("catalog/item 5")
+        with Image.open(baseline) as updated:
+            assert updated.getpixel((0, 0)) == (100, 100, 100)
+        assert unrelated.read_bytes() == unrelated_bytes
+        assert vr.compare("catalog/item 5", threshold_pct=0).match
+
 
     def test_baseline_name_from_device_cannot_climb_out(self, tmp_path):
         vr = _vr(tmp_path)
@@ -270,6 +346,19 @@ class TestPixelDiffFormula:
         assert below == 0.0
         assert at_floor == 100.0
 
+        # One changed pixel on a real-sized image must not round to zero before
+        # applying a strict difference threshold or producing an artifact.
+        baseline = Image.new("RGB", (1500, 1500), (0, 0, 0))
+        current = baseline.copy()
+        current.putpixel((0, 0), (255, 255, 255))
+        vr = _vr(tmp_path, current)
+        baseline.save(tmp_path / "b" / "precision.png")
+        result = vr.compare("precision", threshold_pct=0.0)
+        assert result.match is False
+        assert result.diff_percentage == pytest.approx(100 / (1500 * 1500))
+        assert result.diff_path is not None and Path(result.diff_path).is_file()
+        assert "MISMATCH: <0.01%" in result.summary()
+
     def test_identical_images_zero(self, tmp_path):
         vr = _vr(tmp_path)
         a = Image.new("RGB", (4, 4), (7, 7, 7))
@@ -283,6 +372,26 @@ class TestPixelDiffFormula:
         pct, diff = vr._pixel_diff(baseline, current)
         assert pct == 50.0
         assert diff.mode == "RGBA"
+
+        # Exercise PNG decode and the public compare path, not only the math.
+        vr = _vr(tmp_path, current)
+        baseline.save(tmp_path / "b" / "alpha.png")
+        result = vr.compare("alpha", threshold_pct=0.0)
+        assert result.match is False
+        assert result.diff_percentage == 50.0
+        with Image.open(result.actual_path) as saved:
+            assert saved.mode == "RGBA"
+
+        # Palette PNGs may carry transparency metadata instead of an A band.
+        palette = Image.new("P", (2, 1), 0)
+        palette.putpalette([0, 0, 0] * 256)
+        palette.putpixel((1, 0), 1)
+        palette.info["transparency"] = 0
+        vr = _vr(tmp_path, palette)
+        baseline.save(tmp_path / "b" / "palette.png")
+        result = vr.compare("palette", threshold_pct=0.0)
+        assert result.match is False
+        assert result.diff_percentage == 50.0
 
     def test_mixed_modes_without_alpha_converge_to_rgb(self, tmp_path):
         vr = _vr(tmp_path)
@@ -310,3 +419,20 @@ class TestPixelDiffFormula:
             for y in range(50):
                 current.putpixel((x, y), (255, 255, 255))
         assert vr._pixel_diff(baseline, current)[0] == 50.0
+
+
+def test_rgba_diff_artifact_shows_both_color_and_opacity_changes(tmp_path):
+    baseline = Image.new("RGBA", (3, 1), (0, 0, 0, 255))
+    current = baseline.copy()
+    current.putpixel((0, 0), (255, 0, 0, 255))
+    current.putpixel((1, 0), (0, 0, 0, 0))
+    vr = _vr(tmp_path, current)
+    baseline.save(tmp_path / "b" / "rgba-review.png")
+
+    result = vr.compare("rgba-review", threshold_pct=0)
+    assert not result.match and result.diff_path is not None
+    with Image.open(result.diff_path) as artifact:
+        overlay = artifact.convert("RGBA")
+        shown = Image.alpha_composite(Image.new("RGBA", overlay.size, "black"), overlay)
+        assert shown.getpixel((0, 0)) != shown.getpixel((2, 0))
+        assert shown.getpixel((1, 0)) != shown.getpixel((2, 0))

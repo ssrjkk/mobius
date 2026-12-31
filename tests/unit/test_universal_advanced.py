@@ -12,6 +12,8 @@ from __future__ import annotations
 import base64
 import io
 import json
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -156,6 +158,42 @@ class TestVisualRegression:
         img.save(buf, format="PNG")
         return base64.b64encode(buf.getvalue()).decode()
 
+    def _assert_report_encoding_failure_preserves_files(self, vr, name, result, failing_save):
+        from PIL import Image
+
+        original = {
+            Path(path): Path(path).read_bytes()
+            for path in (result.baseline_path, result.actual_path, result.diff_path)
+            if path is not None
+        }
+        dirs = {path.parent for path in original}
+        entries = {entry for directory in dirs for entry in directory.iterdir()}
+        png_encoder = Image.SAVE["PNG"]
+        calls = 0
+
+        def fail_selected_encoder(image, stream, filename):
+            nonlocal calls
+            calls += 1
+            if calls == failing_save:
+                stream.write(b"partial")
+                raise OSError("disk full")
+            return png_encoder(image, stream, filename)
+
+        with patch.dict(Image.SAVE, PNG=fail_selected_encoder):
+            with pytest.raises(OSError, match="disk full"):
+                vr.compare(name)
+        for path, content in original.items():
+            assert path.read_bytes() == content
+        assert {entry for directory in dirs for entry in directory.iterdir()} == entries
+
+        # The comparison can be retried normally after a transient write error.
+        retry = vr.compare(name)
+        assert not retry.match and retry.diff_percentage == result.diff_percentage
+        for path in (retry.actual_path, retry.diff_path):
+            assert path is not None
+            with Image.open(path) as image:
+                image.verify()
+
     def test_first_run_creates_baseline(self, tmp_path):
         d = MagicMock()
         d.get_screenshot_as_base64.return_value = self._make_screenshot_b64()
@@ -193,6 +231,21 @@ class TestVisualRegression:
         assert result.match is False
         assert result.diff_percentage == 100.0  # каждый пиксель изменился
 
+        self._assert_report_encoding_failure_preserves_files(vr, "screen2", result, 1)
+
+        # Invalid tolerance must not turn a failed comparison into a match.
+        for invalid in (-1.0, 101.0, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="threshold"):
+                vr.compare("screen2", threshold_pct=invalid)
+            with pytest.raises(ValueError, match="threshold"):
+                VisualRegression(
+                    d,
+                    baseline_dir=str(tmp_path / "invalid_baseline"),
+                    diff_dir=str(tmp_path / "invalid_diff"),
+                    threshold_pct=invalid,
+                )
+            assert not (tmp_path / "invalid_baseline").exists()
+
     def test_partial_diff_percentage_reflects_changed_area(self, tmp_path):
         """
         Проверяем формулу на промежуточном случае — не 0% и не 100%.
@@ -228,6 +281,8 @@ class TestVisualRegression:
             f"Expected ~50% diff for half-changed image, got {result.diff_percentage}%"
         )
 
+        self._assert_report_encoding_failure_preserves_files(vr, "half_diff", result, 2)
+
     def test_size_mismatch_detected(self, tmp_path):
         d = MagicMock()
         d.get_screenshot_as_base64.return_value = self._make_screenshot_b64(size=(50, 50))
@@ -238,14 +293,35 @@ class TestVisualRegression:
         result = vr.compare("screen3")
         assert result.match is False
         assert "size mismatch" in result.reason
+        assert "MISMATCH" in result.summary()
+        assert "skipped" not in result.summary()
 
     def test_update_baseline(self, tmp_path):
+        from PIL import Image
+
         d = MagicMock()
         d.get_screenshot_as_base64.return_value = self._make_screenshot_b64(color=(1, 1, 1))
         vr = VisualRegression(d, baseline_dir=str(tmp_path / "b"), diff_dir=str(tmp_path / "d"))
         vr.compare("screen4")
 
         d.get_screenshot_as_base64.return_value = self._make_screenshot_b64(color=(200, 200, 200))
+
+        baseline = tmp_path / "b" / "screen4.png"
+        original = baseline.read_bytes()
+
+        def fail_png_encoder(_image, stream, _filename):
+            stream.write(b"partial")
+            raise OSError("disk full")
+
+        with patch.dict(Image.SAVE, PNG=fail_png_encoder):
+            with pytest.raises(OSError, match="disk full"):
+                vr.update_baseline("screen4")
+            with pytest.raises(OSError, match="disk full"):
+                vr.update_baseline("new_screen")
+
+        assert baseline.read_bytes() == original
+        assert list(baseline.parent.iterdir()) == [baseline]
+        assert not vr.compare("screen4").match
         vr.update_baseline("screen4")
         result = vr.compare("screen4")
         assert result.match is True
@@ -264,6 +340,21 @@ class TestVisualRegression:
         d.get_screenshot_as_base64.return_value = self._make_screenshot_b64(color=(255, 255, 255))
         with pytest.raises(AssertionError, match="Visual regression"):
             vr.assert_matches("screen5")
+
+        # Under optimized Python the user-visible check must still fail.
+        code = """
+from mobius.utils.visual_regression import VisualDiffResult, VisualRegression
+vr = object.__new__(VisualRegression)
+vr.compare = lambda *args: VisualDiffResult(False, 100.0, "baseline", "actual")
+try:
+    vr.assert_matches("fixture")
+except AssertionError:
+    raise SystemExit(0)
+raise SystemExit("visual mismatch was incorrectly accepted with -O")
+"""
+        subprocess.run(
+            [sys.executable, "-O", "-c", code], check=True, capture_output=True, timeout=30
+        )
 
     def test_assert_matches_passes_on_match(self, tmp_path):
         d = MagicMock()
@@ -811,6 +902,13 @@ class TestScreenRecorder:
         rec.start()
         assert rec.stop_and_save("x") is None
         assert rec.is_recording is False
+        d.stop_recording_screen.side_effect = None
+        for malformed in ("", "!!!", "YWJj!!!"):
+            assert rec.start() is True
+            d.stop_recording_screen.return_value = malformed
+            assert rec.stop_and_save("x") is None
+            assert rec.is_recording is False
+            assert not (tmp_path / "x.mp4").exists()
 
     def test_discard(self, tmp_path):
         d = MagicMock()
@@ -831,15 +929,24 @@ class TestScreenRecorder:
         d.stop_recording_screen.return_value = base64.b64encode(b"video").decode()
         rec = ScreenRecorder(d, output_dir=str(tmp_path))
         with rec.record_test("my_test", save_on=True):
-            pass
-        assert (tmp_path / "my_test.mp4").exists()
+            with rec.record_test("nested", save_on=True):
+                assert rec.is_recording
+            assert rec.is_recording
+            d.stop_recording_screen.assert_not_called()
+            assert not (tmp_path / "nested.mp4").exists()
+        assert (tmp_path / "my_test.mp4").read_bytes() == b"video"
+        d.stop_recording_screen.assert_called_once()
 
     def test_record_test_context_manager_discards_on_false(self, tmp_path):
         d = MagicMock()
         rec = ScreenRecorder(d, output_dir=str(tmp_path))
         with rec.record_test("my_test2", save_on=False):
-            pass
+            with rec.record_test("nested_discard", save_on=False):
+                assert rec.is_recording
+            assert rec.is_recording
+            d.stop_recording_screen.assert_not_called()
         assert not (tmp_path / "my_test2.mp4").exists()
+        d.stop_recording_screen.assert_called_once()
 
 
 # ── AppConfig / ConfigDrivenScreen ───────────────────────────────────────────
