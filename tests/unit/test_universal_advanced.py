@@ -257,12 +257,31 @@ class TestVisualRegression:
         assert "skipped" not in result.summary()
 
     def test_update_baseline(self, tmp_path):
+        from PIL import Image
+
         d = MagicMock()
         d.get_screenshot_as_base64.return_value = self._make_screenshot_b64(color=(1, 1, 1))
         vr = VisualRegression(d, baseline_dir=str(tmp_path / "b"), diff_dir=str(tmp_path / "d"))
         vr.compare("screen4")
 
         d.get_screenshot_as_base64.return_value = self._make_screenshot_b64(color=(200, 200, 200))
+
+        baseline = tmp_path / "b" / "screen4.png"
+        original = baseline.read_bytes()
+
+        def fail_png_encoder(_image, stream, _filename):
+            stream.write(b"partial")
+            raise OSError("disk full")
+
+        with patch.dict(Image.SAVE, PNG=fail_png_encoder):
+            with pytest.raises(OSError, match="disk full"):
+                vr.update_baseline("screen4")
+            with pytest.raises(OSError, match="disk full"):
+                vr.update_baseline("new_screen")
+
+        assert baseline.read_bytes() == original
+        assert list(baseline.parent.iterdir()) == [baseline]
+        assert not vr.compare("screen4").match
         vr.update_baseline("screen4")
         result = vr.compare("screen4")
         assert result.match is True

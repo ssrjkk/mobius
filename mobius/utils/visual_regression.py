@@ -15,6 +15,8 @@ import functools
 import io
 from dataclasses import dataclass
 from pathlib import Path
+from shutil import copymode
+from tempfile import TemporaryDirectory
 from typing import Any, BinaryIO
 
 from PIL import Image, ImageChops
@@ -102,6 +104,17 @@ class VisualRegression:
         png_bytes = base64.b64decode(self._driver.get_screenshot_as_base64())
         return self._open_image(io.BytesIO(png_bytes))
 
+    @staticmethod
+    def _save_baseline(current: Image.Image, path: Path) -> None:
+        # Encode beside the destination so an interrupted write never truncates
+        # a previously approved baseline. Replace only when encoding succeeds.
+        with TemporaryDirectory(dir=path.parent) as staging:
+            staged = Path(staging) / "baseline.png"
+            current.save(staged)
+            if path.exists():
+                copymode(path, staged)
+            staged.replace(path)
+
     def compare(self, name: str, threshold_pct: float | None = None) -> VisualDiffResult:
         """
         Сравнивает текущий экран с baseline/{name}.png.
@@ -120,7 +133,7 @@ class VisualRegression:
         current.save(actual_path)
 
         if not baseline_path.exists():
-            current.save(baseline_path)
+            self._save_baseline(current, baseline_path)
             return VisualDiffResult(
                 match=True,
                 diff_percentage=0.0,
@@ -203,7 +216,7 @@ class VisualRegression:
     def update_baseline(self, name: str) -> None:
         """Явно перезаписывает baseline текущим скриншотом — после review UI изменений."""
         current = self._take_screenshot()
-        current.save(artifact_path(self._baseline_dir, name, ".png"))
+        self._save_baseline(current, artifact_path(self._baseline_dir, name, ".png"))
 
     def assert_matches(self, name: str, threshold_pct: float | None = None) -> None:
         result = self.compare(name, threshold_pct)
