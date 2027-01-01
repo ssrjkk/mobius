@@ -436,3 +436,53 @@ def test_rgba_diff_artifact_shows_both_color_and_opacity_changes(tmp_path):
         shown = Image.alpha_composite(Image.new("RGBA", overlay.size, "black"), overlay)
         assert shown.getpixel((0, 0)) != shown.getpixel((2, 0))
         assert shown.getpixel((1, 0)) != shown.getpixel((2, 0))
+
+
+def test_screenshot_output_directory_is_bound_at_configuration(tmp_path, monkeypatch):
+    start = tmp_path / "start"
+    later = tmp_path / "later"
+    start.mkdir()
+    (later / "shots").mkdir(parents=True)
+    monkeypatch.chdir(start)
+    screenshots = ScreenshotUtils(_writing_driver(), "shots")
+    monkeypatch.chdir(later)
+    path = screenshots.take("fixture")
+    assert path.parent == (start / "shots").resolve()
+    assert path.read_bytes() == b"PNG"
+    assert list((later / "shots").iterdir()) == []
+
+
+@pytest.mark.parametrize("alias", [False, True])
+def test_visual_report_does_not_share_directory_with_baselines(tmp_path, alias):
+    baselines = tmp_path / "baselines"
+    baselines.mkdir()
+    baseline = baselines / "checkout_actual.png"
+    Image.new("RGB", (5, 5), (10, 20, 30)).save(baseline)
+    previous = baseline.read_bytes()
+    driver = MagicMock()
+    driver.get_screenshot_as_base64.return_value = _png_b64(Image.new("RGB", (5, 5), (40, 50, 60)))
+    reports = baselines / ".." / baselines.name if alias else baselines
+    with pytest.raises(ValueError, match="baseline.*diff.*different"):
+        visual = VisualRegression(driver, baseline_dir=str(baselines), diff_dir=str(reports))
+        visual.compare("checkout")
+    assert baseline.read_bytes() == previous
+    assert list(baselines.iterdir()) == [baseline]
+    driver.get_screenshot_as_base64.assert_not_called()
+
+
+def test_visual_baselines_and_reports_with_distinct_directories(tmp_path):
+    baselines = tmp_path / "baselines"
+    baselines.mkdir()
+    baseline = baselines / "checkout_actual.png"
+    Image.new("RGB", (5, 5), (10, 20, 30)).save(baseline)
+    previous = baseline.read_bytes()
+    driver = MagicMock()
+    driver.get_screenshot_as_base64.return_value = _png_b64(Image.new("RGB", (5, 5), (40, 50, 60)))
+    # Nested but distinct paths are supported.
+    reports = baselines / "reports"
+    visual = VisualRegression(driver, baseline_dir=str(baselines), diff_dir=str(reports))
+    result = visual.compare("checkout")
+    assert result.match
+    assert result.reason == "baseline created (first run)"
+    assert Path(result.actual_path).parent == reports
+    assert baseline.read_bytes() == previous
