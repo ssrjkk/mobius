@@ -72,6 +72,9 @@ class VisualRegression:
         self._baseline_dir = Path(baseline_dir).absolute()
         self._diff_dir = Path(diff_dir).absolute()
         self._threshold = self._validated_threshold(threshold_pct)
+        # Actual and diff PNGs use names that may also be valid baseline names.
+        if self._baseline_dir.resolve() == self._diff_dir.resolve():
+            raise ValueError("baseline_dir and diff_dir must be different directories")
         self._baseline_dir.mkdir(parents=True, exist_ok=True)
         self._diff_dir.mkdir(parents=True, exist_ok=True)
 

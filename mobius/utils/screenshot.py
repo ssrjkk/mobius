@@ -67,7 +67,7 @@ def artifact_path(base_dir: Path, name: str, suffix: str) -> Path:
 class ScreenshotUtils:
     def __init__(self, driver: Any, output_dir: str = "reports/screenshots") -> None:
         self._driver = driver
-        self._dir = Path(output_dir)
+        self._dir = Path(output_dir).absolute()
         self._dir.mkdir(parents=True, exist_ok=True)
 
     def take(self, name: str = "") -> Path:
